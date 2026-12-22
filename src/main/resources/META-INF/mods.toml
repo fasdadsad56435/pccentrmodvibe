@@ -1,0 +1,13 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="MIT"
+[[mods]]
+modId="pcworkshop"
+version="0.1.0"
+displayName="PC Workshop (PCshop add-on)"
+[[dependencies.pcworkshop]]
+modId="pcshop"
+mandatory=true
+versionRange="[3.0.0,)"
+ordering="AFTER"
+side="BOTH"
