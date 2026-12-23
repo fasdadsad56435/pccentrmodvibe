@@ -1,0 +1,1 @@
+{"parent": "minecraft:block/block", "textures": {"a": "minecraft:block/white_concrete", "particle": "#a"}, "elements": [{"from": [0, 0, 7], "to": [16, 1, 9], "faces": {"up": {"texture": "#a"}, "down": {"texture": "#a"}, "north": {"texture": "#a"}, "south": {"texture": "#a"}, "east": {"texture": "#a"}, "west": {"texture": "#a"}}}]}

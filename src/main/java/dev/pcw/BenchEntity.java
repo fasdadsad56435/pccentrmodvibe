@@ -3,6 +3,7 @@ package dev.pcw;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
@@ -29,7 +30,12 @@ public class BenchEntity extends BlockEntity {
     final int[] placed = new int[8];
     final int[] tight = new int[8];
     final boolean[] cable = new boolean[8];
-    boolean paste;
+    boolean paste, order, dust;
+    int broken = -1;
+    private int[] original = new int[8];
+    private static final String[] SYMPTOMS = {"перегревается и зависает (процессор или кулер)", "нет изображения (видеокарта или память)",
+            "нет изображения (видеокарта или память)", "система не загружается (накопитель)", "не включается (плата или блок питания)",
+            "не включается (плата или блок питания)", "перегревается и зависает (процессор или кулер)"};
     long turnTime, installTime;
     int installPart = -1;
     int turnPart = -1;
@@ -41,7 +47,11 @@ public class BenchEntity extends BlockEntity {
     private boolean fixed(int i) { return has(i) && tight[i] == SCREWS[i]; }
 
     static Item item(String id) { return ForgeRegistries.ITEMS.getValue(new ResourceLocation("pcshop", id)); }
-    ItemStack part(int i) { return new ItemStack(item(TYPES[i] + "_" + GRADES[tier[i]])); }
+    ItemStack part(int i) {
+        ItemStack stack = new ItemStack(item(TYPES[i] + "_" + GRADES[tier[i]]));
+        if (broken == i) stack.getOrCreateTag().putBoolean("broken", true);
+        return stack;
+    }
 
     private static int[] zone(double x, double z) {
         if (x >= .30 && x < .50 && z >= .12 && z < .38) return new int[]{COOLER, CPU, MOBO};
@@ -57,7 +67,21 @@ public class BenchEntity extends BlockEntity {
         ItemStack held = p.getMainHandItem();
         int[] zone = zone(x, z);
         if (held.isEmpty()) {
-            if (p.isShiftKeyDown()) finish(p); else remove(p, zone);
+            if (p.isShiftKeyDown()) finish(p, false); else remove(p, zone);
+        } else if (held.is(PcWorkshop.DUSTER.get())) {
+            if (!dust) { say(p, "Здесь чисто"); return; }
+            dust = false;
+            sound(SoundEvents.FIRE_EXTINGUISH);
+            ((net.minecraft.server.level.ServerLevel) level).sendParticles(net.minecraft.core.particles.ParticleTypes.CLOUD,
+                    worldPosition.getX() + .5, worldPosition.getY() + .4, worldPosition.getZ() + .5, 20, .25, .05, .25, .02);
+            say(p, "Пыль убрана");
+            changed();
+        } else if (held.is(PcWorkshop.CATALOG.get())) {
+            p.sendSystemMessage(Component.literal(nextStep()));
+        } else if (held.is(PcWorkshop.ORDER.get())) {
+            startOrder(p, held);
+        } else if (held.is(net.minecraft.world.item.Items.EMERALD)) {
+            finish(p, true);
         } else if (held.is(PcWorkshop.DRIVER.get())) {
             turn(p, zone, p.isShiftKeyDown());
         } else if (held.is(PcWorkshop.SCREW.get())) {
@@ -84,7 +108,7 @@ public class BenchEntity extends BlockEntity {
             paste = true;
             use(p, held, SoundEvents.SLIME_BLOCK_PLACE);
             say(p, "Термопаста нанесена");
-        } else if (held.is(item("computer"))) {
+        } else if (held.is(item("computer")) || held.getTagElement("BlockEntityTag") != null) {
             load(p, held);
         } else {
             install(p, held, zone);
@@ -116,6 +140,7 @@ public class BenchEntity extends BlockEntity {
         if (error != null) { say(p, error); return; }
         String id = ForgeRegistries.ITEMS.getKey(held.getItem()).getPath();
         for (int g = 0; g < 4; g++) if (id.endsWith("_" + GRADES[g])) tier[i] = g;
+        if (held.hasTag() && held.getTag().getBoolean("broken")) broken = i;
         installPart = i;
         installTime = level.getGameTime();
         use(p, held, SoundEvents.ITEM_FRAME_ADD_ITEM);
@@ -165,6 +190,7 @@ public class BenchEntity extends BlockEntity {
                 return;
             } else {
                 give(p, part(i));
+                if (broken == i) broken = -1;
                 tier[i] = -1;
                 if (i == COOLER || i == CPU) paste = false;
             }
@@ -175,7 +201,34 @@ public class BenchEntity extends BlockEntity {
     }
 
     // PCshop classes are reached by reflection, so the add-on builds without its jar.
-    private void finish(Player p) {
+    private String nextStep() {
+        if (order && broken >= 0 && has(broken)) return "Найдите неисправность: компьютер " + SYMPTOMS[broken];
+        for (int i : new int[]{CASE, MOBO, CPU, COOLER, RAM, PSU, GPU, SSD}) {
+            if (!has(i)) return i == COOLER && !paste ? "Нанесите термопасту на процессор" : "Установите: " + NAMES[i];
+            if (placed[i] < SCREWS[i]) return "Вставьте винты: " + NAMES[i];
+            if (tight[i] < SCREWS[i]) return "Затяните винты отвёрткой: " + NAMES[i];
+        }
+        for (int i : new int[]{MOBO, GPU, SSD}) if (!cable[i]) return "Подключите кабель: " + NAMES[i];
+        return dust ? "Продуйте компьютер от пыли" : "Готово: нажмите Shift + ПКМ пустой рукой";
+    }
+
+    private void startOrder(Player p, ItemStack held) {
+        for (int t : tier) if (t >= 0) { say(p, "Верстак занят"); return; }
+        for (int i = 0; i < 8; i++) {
+            tier[i] = original[i] = level.random.nextInt(2);
+            placed[i] = tight[i] = SCREWS[i];
+            cable[i] = needsCable(i);
+        }
+        paste = order = dust = true;
+        broken = level.random.nextInt(7);
+        held.shrink(1);
+        sound(SoundEvents.VILLAGER_TRADE);
+        changed();
+        p.sendSystemMessage(Component.literal("Заказ: компьютер " + SYMPTOMS[broken] + ". Замените сломанную деталь и нажмите Shift + ПКМ пустой рукой."));
+    }
+
+    private void finish(Player p, boolean sale) {
+        if (broken >= 0 && has(broken)) { say(p, "Неисправность: компьютер " + SYMPTOMS[broken]); return; }
         for (int i = 0; i < 8; i++) {
             if (!has(i)) { say(p, "Не хватает: " + NAMES[i]); return; }
             if (!fixed(i)) { say(p, "Не затянуты винты: " + NAMES[i]); return; }
@@ -188,7 +241,19 @@ public class BenchEntity extends BlockEntity {
                 for (Object e : (List<?>) type.getField("errors").get(build)) p.sendSystemMessage((Component) e);
                 return;
             }
-            ItemStack pc = (ItemStack) Class.forName("com.pcshop.part.ComputerItem").getMethod("create", type).invoke(null, build);
+            if (order) {
+                if (dust) { say(p, "Клиент не примет пыльный компьютер: продуйте его баллончиком"); return; }
+                for (int i = 0; i < 8; i++) if (tier[i] < original[i]) { say(p, "Клиент не примет деталь хуже прежней: " + NAMES[i]); return; }
+                clear();
+                give(p, new ItemStack(net.minecraft.world.item.Items.EMERALD, Catalog.DEPOSIT + 8));
+                sound(SoundEvents.PLAYER_LEVELUP);
+                changed();
+                say(p, "Заказ выполнен: залог возвращён, награда 8 изумрудов");
+                return;
+            }
+            ItemStack pc = sale
+                    ? (ItemStack) Class.forName("com.pcshop.part.ComputerItem").getMethod("create", type).invoke(null, build)
+                    : working();
             clear();
             give(p, pc);
             sound(SoundEvents.PLAYER_LEVELUP);
@@ -198,9 +263,40 @@ public class BenchEntity extends BlockEntity {
         }
     }
 
+    private static final String[] BLOCKS = {"computer_mini", "computer_mid", "computer_white", "computer_full"};
+
+    // A PCshop computer block item that carries the installed parts; placing it restores them.
+    private ItemStack working() {
+        ListTag list = new ListTag();
+        for (int i = 0; i < 8; i++) {
+            CompoundTag slot = part(i).save(new CompoundTag());
+            slot.putByte("Slot", (byte) i);
+            list.add(slot);
+        }
+        ItemStack pc = new ItemStack(item(BLOCKS[tier[CASE]]));
+        CompoundTag data = new CompoundTag();
+        data.put("Parts", list);
+        pc.addTagElement("BlockEntityTag", data);
+        return pc.setHoverName(Component.literal("Собранный компьютер"));
+    }
+
+    private static int[] savedTiers(ItemStack held) {
+        CompoundTag data = held.getTagElement("BlockEntityTag");
+        if (data == null) return held.hasTag() ? held.getTag().getIntArray("tiers") : new int[0];
+        int[] result = {-1, -1, -1, -1, -1, -1, -1, -1};
+        for (net.minecraft.nbt.Tag entry : data.getList("Parts", 10)) {
+            CompoundTag c = (CompoundTag) entry;
+            int i = c.getByte("Slot");
+            ItemStack stack = ItemStack.of(c);
+            if (i < 0 || i > 7 || partIndex(stack) != i) continue;
+            for (int g = 0; g < 4; g++) if (stack.is(item(TYPES[i] + "_" + GRADES[g]))) result[i] = g;
+        }
+        return result;
+    }
+
     private void load(Player p, ItemStack held) {
         for (int t : tier) if (t >= 0) { say(p, "Верстак занят"); return; }
-        int[] saved = held.hasTag() ? held.getTag().getIntArray("tiers") : new int[0];
+        int[] saved = savedTiers(held);
         if (saved.length != 8) { say(p, "У этого компьютера нет данных о деталях"); return; }
         for (int t : saved) if (t < 0 || t > 3) return;
         for (int i = 0; i < 8; i++) {
@@ -215,7 +311,8 @@ public class BenchEntity extends BlockEntity {
     }
 
     private void clear() {
-        paste = false;
+        paste = order = dust = false;
+        broken = -1;
         for (int i = 0; i < 8; i++) { tier[i] = -1; placed[i] = tight[i] = 0; cable[i] = false; }
     }
 
@@ -250,6 +347,10 @@ public class BenchEntity extends BlockEntity {
         for (int i = 0; i < 8; i++) if (cable[i]) bits |= 1 << i;
         t.putInt("cable", bits);
         t.putBoolean("paste", paste);
+        t.putBoolean("order", order);
+        t.putBoolean("dust", dust);
+        t.putInt("broken", broken + 1);
+        t.putIntArray("original", original);
         t.putLong("turnTime", turnTime);
         t.putLong("installTime", installTime);
         t.putInt("installPart", installPart);
@@ -267,6 +368,10 @@ public class BenchEntity extends BlockEntity {
         installPart = t.getInt("installPart");
         turnPart = t.getInt("turnPart");
         paste = t.getBoolean("paste");
+        order = t.getBoolean("order");
+        dust = t.getBoolean("dust");
+        broken = t.getInt("broken") - 1;
+        copy(t.getIntArray("original"), original);
     }
 
     private static void copy(int[] from, int[] to) { if (from.length == 8) System.arraycopy(from, 0, to, 0, 8); }

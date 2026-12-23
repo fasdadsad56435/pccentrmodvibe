@@ -1,0 +1,1 @@
+{"parent": "minecraft:block/block", "textures": {"a": "minecraft:block/light_gray_wool", "particle": "#a"}, "elements": [{"from": [3, 7, 3], "to": [13, 8, 13], "faces": {"up": {"texture": "#a"}, "down": {"texture": "#a"}, "north": {"texture": "#a"}, "south": {"texture": "#a"}, "east": {"texture": "#a"}, "west": {"texture": "#a"}}}]}

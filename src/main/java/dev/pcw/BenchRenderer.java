@@ -26,6 +26,11 @@ public class BenchRenderer implements BlockEntityRenderer<BenchEntity> {
         float time = (now % 24000) + partial;
         boolean power = bench.tier[5] >= 0 && bench.cable[4];
         highlight(bench, pose, buffers);
+        if (bench.dust) for (int n = 0; n < 24; n++) {
+            // Fixed pseudo-random specks of dust over the whole case.
+            draw(bench, PcWorkshop.MODELS.get(15).get(), .08F + (n * 37 % 85) / 100F, .24F, .08F + (n * 53 % 83) / 100F,
+                    .03F + (n % 3) * .012F, n * 29, pose, buffers, light, overlay);
+        }
         if (bench.paste && bench.tier[6] < 0 && bench.tier[0] >= 0) {
             draw(bench, PcWorkshop.MODELS.get(10).get(), AT[0][0], .19F, AT[0][1], .09F, 0, pose, buffers, light, overlay);
         }
@@ -38,6 +43,14 @@ public class BenchRenderer implements BlockEntityRenderer<BenchEntity> {
             float top = a[3] + a[4] / 16 * a[2] + lift;
             draw(bench, PcWorkshop.MODELS.get(i).get(), a[0], a[3] + lift, a[1], a[2], 0, pose, buffers, light, overlay);
             float spin = power ? time * 40 : 0;
+            // Higher classes get a coloured strip; elite cycles RGB while powered.
+            int grade = bench.tier[i];
+            if (grade > 0) {
+                int colour = grade == 1 ? 14 : grade == 2 ? 13 : 11 + (power ? (int) (time / 6) % 3 : 0);
+                float edge = i == 7 ? .47F : a[2] * .3F;
+                draw(bench, PcWorkshop.MODELS.get(colour).get(), a[0], i == 6 ? a[3] + lift + .02F : top, a[1] + edge, a[2] * .8F, 0,
+                        pose, buffers, grade == 3 ? 0xF000F0 : light, overlay);
+            }
             if (i == 6) draw(bench, PcWorkshop.MODELS.get(8).get(), a[0], top, a[1], a[2] * .9F, spin, pose, buffers, light, overlay);
             if (i == 1) for (int side = -1; side <= 1; side += 2) {
                 draw(bench, PcWorkshop.MODELS.get(8).get(), a[0] + side * a[2] * .22F, top, a[1], a[2] * .36F, spin, pose, buffers, light, overlay);
