@@ -41,6 +41,7 @@ public class PcWorkshop {
     public PcWorkshop() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         Catalog.register();
+        RepairNet.register();
         BLOCKS.register(bus);
         ITEMS.register(bus);
         ENTITIES.register(bus);

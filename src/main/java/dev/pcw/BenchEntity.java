@@ -7,6 +7,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -83,7 +84,7 @@ public class BenchEntity extends BlockEntity {
         } else if (held.is(net.minecraft.world.item.Items.EMERALD)) {
             finish(p, true);
         } else if (held.is(PcWorkshop.DRIVER.get())) {
-            turn(p, zone, p.isShiftKeyDown());
+            if (p.isShiftKeyDown()) unscrew(p, zone); else startBolts(p, zone);
         } else if (held.is(PcWorkshop.SCREW.get())) {
             for (int i : zone) if (has(i) && placed[i] < SCREWS[i]) {
                 placed[i]++;
@@ -95,9 +96,7 @@ public class BenchEntity extends BlockEntity {
         } else if (held.is(PcWorkshop.CABLE.get())) {
             for (int i : zone) if (has(i) && needsCable(i) && !cable[i]) {
                 if (!has(PSU)) { say(p, "Сначала установите блок питания"); return; }
-                cable[i] = true;
-                use(p, held, SoundEvents.TRIPWIRE_CLICK_ON);
-                say(p, "Кабель подключён: " + NAMES[i]);
+                RepairNet.open((ServerPlayer) p, new RepairNet.Open(worldPosition, true, i, 0, 0));
                 return;
             }
             say(p, "Сюда кабель не подключается");
@@ -155,17 +154,40 @@ public class BenchEntity extends BlockEntity {
         return false;
     }
 
-    private void turn(Player p, int[] zone, boolean unscrew) {
+    private void startBolts(Player p, int[] zone) {
         for (int i : zone) {
-            if (!has(i) || (unscrew ? placed[i] == 0 : tight[i] >= placed[i])) continue;
-            if (unscrew) {
-                if (blocked(i) || cable[i]) { say(p, "Сначала отключите кабели и снимите детали сверху"); return; }
-                if (tight[i] == placed[i]) tight[i]--;
-                placed[i]--;
-                give(p, new ItemStack(PcWorkshop.SCREW.get()));
-            } else {
-                tight[i]++;
-            }
+            if (!has(i) || tight[i] >= placed[i]) continue;
+            RepairNet.open((ServerPlayer) p, new RepairNet.Open(worldPosition, false, i, placed[i], tight[i]));
+            return;
+        }
+        say(p, "Тут нечего закручивать");
+    }
+
+    void finishGame(Player p, boolean wire, int i) {
+        ItemStack held = p.getMainHandItem();
+        if (wire) {
+            if (!held.is(PcWorkshop.CABLE.get()) || !has(i) || !has(PSU) || !needsCable(i) || cable[i]) return;
+            cable[i] = true;
+            use(p, held, SoundEvents.TRIPWIRE_CLICK_ON);
+            say(p, "Кабель подключён: " + NAMES[i]);
+            return;
+        }
+        if (!held.is(PcWorkshop.DRIVER.get()) || !has(i) || tight[i] >= placed[i]) return;
+        tight[i]++;
+        turnPart = i;
+        turnTime = level.getGameTime();
+        sound(SoundEvents.LEVER_CLICK);
+        say(p, NAMES[i] + ": затянуто " + tight[i] + "/" + SCREWS[i]);
+        changed();
+    }
+
+    private void unscrew(Player p, int[] zone) {
+        for (int i : zone) {
+            if (!has(i) || placed[i] == 0) continue;
+            if (blocked(i) || cable[i]) { say(p, "Сначала отключите кабели и снимите детали сверху"); return; }
+            if (tight[i] == placed[i]) tight[i]--;
+            placed[i]--;
+            give(p, new ItemStack(PcWorkshop.SCREW.get()));
             turnPart = i;
             turnTime = level.getGameTime();
             sound(SoundEvents.LEVER_CLICK);
@@ -173,7 +195,7 @@ public class BenchEntity extends BlockEntity {
             changed();
             return;
         }
-        say(p, unscrew ? "Тут нечего откручивать" : "Тут нечего закручивать");
+        say(p, "Тут нечего откручивать");
     }
 
     private void remove(Player p, int[] zone) {
