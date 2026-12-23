@@ -29,7 +29,9 @@ public class BenchEntity extends BlockEntity {
     final int[] placed = new int[8];
     final int[] tight = new int[8];
     final boolean[] cable = new boolean[8];
-    long turnTime;
+    boolean paste;
+    long turnTime, installTime;
+    int installPart = -1;
     int turnPart = -1;
 
     public BenchEntity(BlockPos pos, BlockState state) { super(PcWorkshop.BENCH_ENTITY.get(), pos, state); }
@@ -75,6 +77,13 @@ public class BenchEntity extends BlockEntity {
                 return;
             }
             say(p, "Сюда кабель не подключается");
+        } else if (held.is(PcWorkshop.PASTE.get())) {
+            boolean onCpu = false;
+            for (int i : zone) onCpu |= i == CPU;
+            if (!onCpu || !has(CPU) || has(COOLER) || paste) { say(p, "Паста наносится один раз на открытый процессор"); return; }
+            paste = true;
+            use(p, held, SoundEvents.SLIME_BLOCK_PLACE);
+            say(p, "Термопаста нанесена");
         } else if (held.is(item("computer"))) {
             load(p, held);
         } else {
@@ -82,25 +91,35 @@ public class BenchEntity extends BlockEntity {
         }
     }
 
+    static int partIndex(ItemStack stack) {
+        String id = String.valueOf(ForgeRegistries.ITEMS.getKey(stack.getItem()));
+        for (int i = 0; i < 8; i++) for (String g : GRADES) if (id.equals("pcshop:" + TYPES[i] + "_" + g)) return i;
+        return -1;
+    }
+
+    String installError(int i) {
+        if (has(i)) return "Слот уже занят";
+        if (i != CASE && !has(CASE)) return "Сначала установите корпус";
+        if ((i == CPU || i == RAM || i == GPU) && !fixed(MOBO)) return "Сначала прикрутите материнскую плату (4 винта)";
+        if (i == COOLER && !has(CPU)) return "Сначала установите процессор";
+        if (i == COOLER && !paste) return "Сначала нанесите термопасту на процессор";
+        return null;
+    }
+
     private void install(Player p, ItemStack held, int[] zone) {
-        ResourceLocation id = ForgeRegistries.ITEMS.getKey(held.getItem());
-        for (int i = 0; i < 8; i++) for (int g = 0; g < 4; g++) {
-            if (!id.toString().equals("pcshop:" + TYPES[i] + "_" + GRADES[g])) continue;
-            boolean here = i == CASE;
-            for (int j : zone) here |= i == j;
-            String error = null;
-            if (has(i)) error = "Слот уже занят";
-            else if (i != CASE && !has(CASE)) error = "Сначала установите корпус";
-            else if (!here) error = "Не то место для этой детали";
-            else if ((i == CPU || i == RAM || i == GPU) && !fixed(MOBO)) error = "Сначала прикрутите материнскую плату (4 винта)";
-            else if (i == COOLER && !has(CPU)) error = "Сначала установите процессор";
-            if (error != null) { say(p, error); return; }
-            tier[i] = g;
-            use(p, held, SoundEvents.ITEM_FRAME_ADD_ITEM);
-            say(p, "Установлено: " + NAMES[i] + (SCREWS[i] > 0 ? ", нужно винтов: " + SCREWS[i] : ""));
-            return;
-        }
-        say(p, "Это не комплектующее PCshop");
+        int i = partIndex(held);
+        if (i < 0) { say(p, "Это не комплектующее PCshop"); return; }
+        boolean here = i == CASE;
+        for (int j : zone) here |= i == j;
+        String error = installError(i);
+        if (error == null && !here) error = "Не то место, смотрите на зелёный контур";
+        if (error != null) { say(p, error); return; }
+        String id = ForgeRegistries.ITEMS.getKey(held.getItem()).getPath();
+        for (int g = 0; g < 4; g++) if (id.endsWith("_" + GRADES[g])) tier[i] = g;
+        installPart = i;
+        installTime = level.getGameTime();
+        use(p, held, SoundEvents.ITEM_FRAME_ADD_ITEM);
+        say(p, "Установлено: " + NAMES[i] + (SCREWS[i] > 0 ? ", нужно винтов: " + SCREWS[i] : ""));
     }
 
     private boolean blocked(int i) {
@@ -147,6 +166,7 @@ public class BenchEntity extends BlockEntity {
             } else {
                 give(p, part(i));
                 tier[i] = -1;
+                if (i == COOLER || i == CPU) paste = false;
             }
             sound(SoundEvents.ITEM_FRAME_REMOVE_ITEM);
             changed();
@@ -188,12 +208,14 @@ public class BenchEntity extends BlockEntity {
             placed[i] = tight[i] = SCREWS[i];
             cable[i] = needsCable(i);
         }
+        paste = true;
         held.shrink(1);
         sound(SoundEvents.ITEM_FRAME_ADD_ITEM);
         changed();
     }
 
     private void clear() {
+        paste = false;
         for (int i = 0; i < 8; i++) { tier[i] = -1; placed[i] = tight[i] = 0; cable[i] = false; }
     }
 
@@ -227,7 +249,10 @@ public class BenchEntity extends BlockEntity {
         int bits = 0;
         for (int i = 0; i < 8; i++) if (cable[i]) bits |= 1 << i;
         t.putInt("cable", bits);
+        t.putBoolean("paste", paste);
         t.putLong("turnTime", turnTime);
+        t.putLong("installTime", installTime);
+        t.putInt("installPart", installPart);
         t.putInt("turnPart", turnPart);
     }
 
@@ -238,7 +263,10 @@ public class BenchEntity extends BlockEntity {
         copy(t.getIntArray("tight"), tight);
         for (int i = 0; i < 8; i++) cable[i] = (t.getInt("cable") & 1 << i) != 0;
         turnTime = t.getLong("turnTime");
+        installTime = t.getLong("installTime");
+        installPart = t.getInt("installPart");
         turnPart = t.getInt("turnPart");
+        paste = t.getBoolean("paste");
     }
 
     private static void copy(int[] from, int[] to) { if (from.length == 8) System.arraycopy(from, 0, to, 0, 8); }

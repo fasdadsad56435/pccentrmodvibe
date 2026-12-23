@@ -26,9 +26,14 @@ public class PcWorkshop {
             () -> new BlockItem(BENCH.get(), new Item.Properties()));
     public static final RegistryObject<Item> SCREW = ITEMS.register("screw", () -> new Item(new Item.Properties()));
     public static final RegistryObject<Item> CABLE = ITEMS.register("cable", () -> new Item(new Item.Properties()));
+    public static final RegistryObject<Item> PASTE = ITEMS.register("paste", () -> new Item(new Item.Properties()));
     public static final RegistryObject<Item> DRIVER = ITEMS.register("screwdriver", ScrewdriverItem::new);
     public static final RegistryObject<BlockEntityType<BenchEntity>> BENCH_ENTITY = ENTITIES.register("bench",
             () -> BlockEntityType.Builder.of(BenchEntity::new, BENCH.get()).build(null));
+
+    static final String[] MODEL_NAMES = {"cpu", "gpu", "ram", "ssd", "mobo", "psu", "cooler", "case", "fan", "wire", "blob"};
+    static final java.util.List<RegistryObject<Item>> MODELS = java.util.Arrays.stream(MODEL_NAMES)
+            .map(n -> ITEMS.register("m_" + n, () -> new Item(new Item.Properties()))).toList();
 
     public PcWorkshop() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
@@ -41,6 +46,7 @@ public class PcWorkshop {
                 e.accept(DRIVER.get());
                 e.accept(SCREW.get());
                 e.accept(CABLE.get());
+                e.accept(PASTE.get());
             }
         });
         if (FMLEnvironment.dist == Dist.CLIENT) {
